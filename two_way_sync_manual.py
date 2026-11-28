@@ -5,6 +5,7 @@ import sys
 from dotenv import load_dotenv
 from yandex_music import Client
 from yandex_music.exceptions import YandexMusicError
+from disk_bridge import sync_disk_folder
 
 load_dotenv()
 
@@ -240,6 +241,11 @@ def main():
         tracks_for_friend,
         "плейлист друга",
     )
+
+    try:
+        sync_disk_folder(log=print)
+    except Exception as e:
+        print(f"[bridge] сбой: {e}")
 
     print("\nДвусторонняя синхронизация завершена.")
 

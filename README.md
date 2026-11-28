@@ -157,7 +157,7 @@ Unregister-ScheduledTask -TaskName "YandexMusicPlaylistSync" -Confirm:$false
 В `LastTaskResult` значение `0` означает успешный запуск.
 
 
-## 7. Планы по улучшению
+## 6. Планы по улучшению
 
 - [ ] Пропускать запуск, если `revision` обоих плейлистов не изменилась (меньше запросов к API).
 - [ ] Автоматический повтор вставки при `wrong-revision` с перечитыванием плейлиста.

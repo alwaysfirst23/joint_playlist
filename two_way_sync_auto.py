@@ -9,6 +9,8 @@ from disk_bridge import sync_disk_folder
 
 load_dotenv()
 
+DURATION_TOLERANCE_MS = 2000
+
 
 def get_client(token: str, name: str) -> Client:
     if not token:
@@ -55,12 +57,40 @@ def track_key(track) -> tuple:
     return track.id, album_id
 
 
+def signature_key(track) -> str:
+    artists = ", ".join(artist.name for artist in (track.artists or []))
+    name = f"{artists} — {track.title}" if artists else track.title
+    return " ".join(name.lower().split())
+
+
+def build_signatures(tracks: list) -> dict:
+    signatures = {}
+
+    for track in tracks:
+        signatures.setdefault(signature_key(track), []).append(track.duration_ms)
+
+    return signatures
+
+
+def is_duplicate(signatures: dict, track) -> bool:
+    durations = signatures.get(signature_key(track))
+
+    if not durations:
+        return False
+
+    return any(
+        abs(duration - track.duration_ms) <= DURATION_TOLERANCE_MS
+        for duration in durations
+    )
+
+
 def add_tracks(
     client: Client,
     playlist_kind: int,
     user_id: int,
     tracks: list,
     label: str,
+    existing_signatures: dict,
 ) -> None:
     if not tracks:
         print(f"{label}: нечего добавлять.")
@@ -78,6 +108,11 @@ def add_tracks(
             artist.name for artist in (track.artists or [])
         )
         title = f"{artists} — {track.title}"
+
+        if is_duplicate(existing_signatures, track):
+            print(f"{label}: дубликат по названию и длительности — {title}")
+            skipped += 1
+            continue
 
         album_id = track.albums[0].id if track.albums else None
 
@@ -98,6 +133,9 @@ def add_tracks(
 
             added += 1
             revision += 1
+            existing_signatures.setdefault(signature_key(track), []).append(
+                track.duration_ms
+            )
             print(f"{label}: добавлен — {title}")
 
         except YandexMusicError as error:
@@ -144,19 +182,32 @@ def main():
     my_keys = {track_key(track) for track in my_tracks}
     friend_keys = {track_key(track) for track in friend_tracks}
 
-    tracks_for_me = [
+    my_signatures = build_signatures(my_tracks)
+    friend_signatures = build_signatures(friend_tracks)
+
+    candidates_for_me = [
         track for track in friend_tracks
         if track_key(track) not in my_keys
     ]
-
-    tracks_for_friend = [
+    candidates_for_friend = [
         track for track in my_tracks
         if track_key(track) not in friend_keys
     ]
 
+    tracks_for_me = [
+        track for track in candidates_for_me
+        if not is_duplicate(my_signatures, track)
+    ]
+    tracks_for_friend = [
+        track for track in candidates_for_friend
+        if not is_duplicate(friend_signatures, track)
+    ]
+
     print(
-        f"Найдено для добавления тебе: {len(tracks_for_me)}\n"
-        f"Найдено для добавления другу: {len(tracks_for_friend)}"
+        f"Найдено для добавления тебе: {len(tracks_for_me)} "
+        f"(дубликатов отсеяно: {len(candidates_for_me) - len(tracks_for_me)})\n"
+        f"Найдено для добавления другу: {len(tracks_for_friend)} "
+        f"(дубликатов отсеяно: {len(candidates_for_friend) - len(tracks_for_friend)})"
     )
 
     add_tracks(
@@ -165,6 +216,7 @@ def main():
         my_playlist.owner.uid,
         tracks_for_me,
         "Твой плейлист",
+        my_signatures,
     )
 
     add_tracks(
@@ -173,6 +225,7 @@ def main():
         friend_playlist.owner.uid,
         tracks_for_friend,
         "Плейлист друга",
+        friend_signatures,
     )
 
     try:
